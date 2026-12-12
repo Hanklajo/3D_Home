@@ -294,10 +294,10 @@ function prepare(layer, root) {
     if (body === "FF Dark") m.roughness = 0.45;
     if (body === "Sanitary" || body === "Kitchen tops" || body === "FF White") m.roughness = 0.25;
     if (body === "Car body" || body === "Car2 body") m = new THREE.MeshPhysicalMaterial({ color: src.color, metalness: 0.6, roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.08 });
-    if (body === "Car wheels") m.roughness = 0.9;
+    if (body === "Car wheels" || body === "SUV wheel") m.roughness = 0.9;
     if (body === "Plinth") m.color.set(0xb9b1a5);          // warm grey 60x60 porcelain on the ground floor
     if (body === "Partitions GF" || body === "Partitions 2F") m.color.set(0xe9e6e1);
-    if (body === "FF Light") { m.emissive = new THREE.Color(0xffd9a0); m.emissiveIntensity = 0.25; lampMats.push(m); }
+    if (body === "FF Light" || body === "Chandelier tier") { m.emissive = new THREE.Color(0xffd9a0); m.emissiveIntensity = 0.25; lampMats.push(m); }
     m.userData.envBoost = (layer === "glass" || carGlass || body === "Mirrors" || body === "Car body" || body === "Car2 body") ? 3 : 1;
     m.envMapIntensity = envLevel * m.userData.envBoost;
     allMats.push(m);
@@ -538,7 +538,7 @@ $("sheet-toggle").addEventListener("click", () => {
 
 function resize() {
   const w = stage.clientWidth, h = stage.clientHeight;
-  renderer.setSize(w, h, false); composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h); camera.aspect = w / Math.max(h, 1); camera.updateProjectionMatrix();
+  renderer.setSize(w, h, false); composer.setPixelRatio(small ? 1 : renderer.getPixelRatio()); composer.setSize(w, h); camera.aspect = w / Math.max(h, 1); camera.updateProjectionMatrix();
   if (firstFit && w > 0 && h > 0) { const [p, t] = fitted("front"); camera.position.copy(p); controls.target.copy(t); firstFit = false; }
 }
 new ResizeObserver(resize).observe(stage); resize();
