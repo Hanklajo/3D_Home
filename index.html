@@ -116,7 +116,7 @@ details.group summary{font:500 11px var(--f-mono);letter-spacing:.08em;text-tran
           <label class="tg"><input type="checkbox" id="t-trees" checked>ต้นไม้</label>
           <label class="tg"><input type="checkbox" id="t-site" checked>พื้นที่รอบบ้าน</label>
           <label class="tg"><input type="checkbox" id="t-car" checked>รถยนต์</label>
-          <label class="tg"><input type="checkbox" id="t-night">โหมดกลางคืน</label>
+          <label class="tg"><input type="checkbox" id="t-dusk" checked>พลบค่ำ เปิดไฟ</label>
           <label class="tg"><input type="checkbox" id="t-labels">ชื่อห้อง</label>
         </div>
       </div>
@@ -147,6 +147,10 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
 const stage = document.getElementById("stage");
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -158,25 +162,37 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.localClippingEnabled = true;
 stage.prepend(renderer.domElement);
+const small = matchMedia("(max-width: 700px)").matches;
 
 const scene = new THREE.Scene();
 // sky: vertical gradient for day and night
-function skyTexture(top, horizon) {
+function skyTexture(top, horizon, mid) {
   const c = document.createElement("canvas"); c.width = 2; c.height = 256;
   const g = c.getContext("2d"), grd = g.createLinearGradient(0, 0, 0, 256);
-  grd.addColorStop(0, top); grd.addColorStop(0.62, horizon); grd.addColorStop(1, horizon);
+  grd.addColorStop(0, top); if (mid) grd.addColorStop(0.4, mid); grd.addColorStop(0.62, horizon); grd.addColorStop(1, horizon);
   g.fillStyle = grd; g.fillRect(0, 0, 2, 256);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
-const SKY = { day: skyTexture("#7fb2de", "#e8eef1"), night: skyTexture("#0b1424", "#2a3446") };
+const SKY = { day: skyTexture("#7fb2de", "#e8eef1"), night: skyTexture("#1c2b4a", "#b9aa9c", "#56709a") };
 scene.background = SKY.day;
 scene.fog = new THREE.Fog(0xe2eaee, 80, 160);
 // image-based lighting so glass, metal and paint pick up reflections
 const pmrem = new THREE.PMREMGenerator(renderer);
-scene.environment = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
+const ENV = { day: pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture };
+{ const sky = new THREE.Scene();
+  sky.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), new THREE.MeshBasicMaterial({ map: SKY.night, side: THREE.BackSide })));
+  const glow = new THREE.Mesh(new THREE.SphereGeometry(3, 16, 8), new THREE.MeshBasicMaterial({ color: 0xffc58a }));
+  glow.position.set(0, -2, 20); sky.add(glow);            // warm windows / street glow low in front
+  ENV.night = pmrem.fromScene(sky, 0.02).texture; }
+scene.environment = ENV.day;
 const allMats = [];            // r160: environment strength is set per material (envMapIntensity)
 let envLevel = 0.4;
 const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 400);
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: small ? 2 : 4 }));
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.85, 0.5, 0.9);
+composer.addPass(bloom); composer.addPass(new OutputPass());
+let useComposer = false;
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.maxPolarAngle = Math.PI * 0.495;
@@ -193,6 +209,13 @@ sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
 scene.add(sun);
 const centre = new THREE.Vector3(8.75, 0, -8);   // model (x, y) metres -> three (x, -y); Y is up
 sun.target.position.copy(centre); scene.add(sun.target);
+// surroundings outside the plot: neighbour lawn and the street in front (decor)
+{ const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ color: 0x55703f, roughness: 1 }));
+  ground.rotation.x = -Math.PI / 2; ground.position.set(8.75, -0.06, -8); ground.receiveShadow = true; scene.add(ground);
+  const road = new THREE.Mesh(new THREE.PlaneGeometry(400, 7), new THREE.MeshStandardMaterial({ color: 0x3a3c3e, roughness: 0.9 }));
+  road.rotation.x = -Math.PI / 2; road.position.set(8.75, -0.05, 12.5); road.receiveShadow = true; scene.add(road);
+  const kerb = new THREE.Mesh(new THREE.PlaneGeometry(400, 1.2), new THREE.MeshStandardMaterial({ color: 0xb9b5ac, roughness: 0.9 }));
+  kerb.rotation.x = -Math.PI / 2; kerb.position.set(8.75, -0.045, 8.5); kerb.receiveShadow = true; scene.add(kerb); }
 
 // TextureCraft textures, box-projected in world metres
 const texLoader = new THREE.TextureLoader();
@@ -205,7 +228,11 @@ function T(name) {
   }
   return tex[name];
 }
-const SURF = {   // body -> [texture, repeat in metres, keep body colour as tint]
+function TL(name) {     // linear data maps (normal / roughness)
+  if (!tex[name]) { const t = texLoader.load(`t/${name}.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; tex[name] = t; }
+  return tex[name];
+}
+const SURF = {   // body -> [texture, repeat in metres, keep body colour as tint, has normal+roughness maps]
   "Plinth": ["tile", 2.4, 1], "Slab 2F": ["oak", 1.5], "Terrace": ["granite", 1.2], "Planters": ["granite", 1.0, 1],
   "FF Wood": ["oak", 1.0], "Door leaves": ["oak", 1.0], "Facade slats": ["oak", 1.0],
   "FF Fabric": ["fabric", 0.5, 1], "FF Rug": ["fabric", 0.4, 1], "Fence": ["plaster", 2, 1],
@@ -214,6 +241,9 @@ const SURF = {   // body -> [texture, repeat in metres, keep body colour as tint
   "Portico": ["marble", 1.5], "Portico arch": ["marble", 1.5], "Kitchen tops": ["marble", 1.2],
   "Roof Centre": ["roof", 3, 1], "Roof Left": ["roof", 3, 1], "Roof Right": ["roof", 3, 1], "Laundry roof": ["roof", 3, 1],
   "Stair": ["oak", 1.0], "Site lawn": ["grass", 4], "Site lawn (1)": ["grass", 4], "Site paving": ["cobble", 1.2],
+  "Stone cladding": ["stone", 2.4, 1, 1], "Steps": ["stone", 2.4, 1, 1], "Wood cladding": ["walnut", 1.2, 0, 1],
+  "Carport ceiling": ["walnut", 1.2, 0, 1], "Roof soffit": ["walnut", 1.2, 0, 1], "Curtains": ["linen", 0.6],
+  "Hedges": ["grass", 1.0, 1], "Pot plants": ["grass", 0.8, 1],
   "Apron": ["concrete", 3], "Carport": ["concrete", 3], "Tree trunks": ["bark", 1], "Tree crowns": ["grass", 1.5, 1], "Shrubs": ["grass", 1.0, 1],
 };
 function boxUV(geom, rep) {
@@ -231,9 +261,9 @@ function boxUV(geom, rep) {
 
 // upper-floor switch = a cut just under the first-floor slab (+4.00) on every building layer
 const cut = new THREE.Plane(new THREE.Vector3(0, -1, 0), 3.9);
-const BUILDING = ["structure", "partitions", "stair", "frames", "glass", "doors", "sanitary", "furniture"];
-const LAYERS = ["site", "trees", "structure", "partitions", "stair", "roof", "frames", "glass", "doors", "furniture", "sanitary", "car"];
-const lampMats = [];
+const BUILDING = ["structure", "partitions", "stair", "frames", "glass", "doors", "sanitary", "furniture", "lights"];
+const LAYERS = ["site", "trees", "structure", "partitions", "stair", "roof", "frames", "glass", "doors", "furniture", "sanitary", "car", "lights"];
+const lampMats = [], glowMats = [], curtainMats = [];
 const groups = {};
 const loader = new GLTFLoader();
 let loaded = 0;
@@ -247,23 +277,28 @@ function prepare(layer, root) {
     const src = o.material;
     let m = new THREE.MeshStandardMaterial({ color: src.color, roughness: 0.75, metalness: 0 });
     const s = SURF[body];
-    if (s) { boxUV(o.geometry, s[1]); m.map = T(s[0]); if (!s[2]) m.color.set(0xffffff); }
-    if (layer === "glass" || body === "Car glass" || body === "Mirrors") {
-      m = new THREE.MeshPhysicalMaterial({ color: body === "Car glass" ? 0x1c262c : 0x9cc0c4, roughness: 0.03, metalness: 0,
-        transparent: body !== "Mirrors" && body !== "Car glass", opacity: 0.28, envMapIntensity: 1.6, ior: 1.5, specularIntensity: 1 });
+    if (s) { boxUV(o.geometry, s[1]); m.map = T(s[0]); if (!s[2]) m.color.set(0xffffff);
+      if (s[3]) { m.normalMap = TL(s[0] + "_n"); m.roughnessMap = TL(s[0] + "_r"); m.roughness = 1; m.normalScale.set(1.2, 1.2); } }
+    const carGlass = body === "Car glass" || body === "Car2 glass";
+    if (layer === "glass" || carGlass || body === "Mirrors") {
+      m = new THREE.MeshPhysicalMaterial({ color: carGlass ? 0x1c262c : 0x9cc0c4, roughness: 0.03, metalness: 0,
+        transparent: body !== "Mirrors" && !carGlass, opacity: 0.28, envMapIntensity: 1.6, ior: 1.5, specularIntensity: 1 });
       if (body === "Mirrors") { m.color.set(0xdfe6ea); m.metalness = 1; m.roughness = 0.02; }
       if (m.transparent) m.depthWrite = false;
     }
     if (layer === "frames" || body === "Handles" || body === "Gate") { m.metalness = 0.7; m.roughness = 0.35; }
+    if (body === "Fascia" || body === "Sconces" || body === "Portico arch" || body === "Big pots") { m.metalness = 0.25; m.roughness = 0.5; }
+    if (body === "Lamp glow" || body === "Roof lights") { m.color.set(0xfff1d8); m.emissive = new THREE.Color(0xffd29a); m.emissiveIntensity = 0.4; m.toneMapped = true; glowMats.push(m); }
+    if (body === "Curtains") { m.emissive = new THREE.Color(0xffc98a); m.emissiveIntensity = 0; curtainMats.push(m); }
     if (body === "FF Metal") { m.metalness = 0.9; m.roughness = 0.25; }
     if (body === "FF Dark") m.roughness = 0.45;
     if (body === "Sanitary" || body === "Kitchen tops" || body === "FF White") m.roughness = 0.25;
-    if (body === "Car body") m = new THREE.MeshPhysicalMaterial({ color: src.color, metalness: 0.6, roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.08 });
+    if (body === "Car body" || body === "Car2 body") m = new THREE.MeshPhysicalMaterial({ color: src.color, metalness: 0.6, roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.08 });
     if (body === "Car wheels") m.roughness = 0.9;
     if (body === "Plinth") m.color.set(0xb9b1a5);          // warm grey 60x60 porcelain on the ground floor
     if (body === "Partitions GF" || body === "Partitions 2F") m.color.set(0xe9e6e1);
     if (body === "FF Light") { m.emissive = new THREE.Color(0xffd9a0); m.emissiveIntensity = 0.25; lampMats.push(m); }
-    m.userData.envBoost = (layer === "glass" || body === "Car glass" || body === "Mirrors" || body === "Car body") ? 3 : 1;
+    m.userData.envBoost = (layer === "glass" || carGlass || body === "Mirrors" || body === "Car body" || body === "Car2 body") ? 3 : 1;
     m.envMapIntensity = envLevel * m.userData.envBoost;
     allMats.push(m);
     if (BUILDING.includes(layer)) { m.clippingPlanes = []; m.clipShadows = true; m.side = THREE.DoubleSide; }
@@ -284,7 +319,7 @@ function loadModels() {
     loader.parse(b64ToBuffer(M[layer]), "", g => {
       prepare(layer, g.scene); groups[layer] = g.scene; scene.add(g.scene);
       loaded++; loadingEl.textContent = `กำลังโหลดโมเดล… ${loaded}/${LAYERS.length}`;
-      if (loaded === LAYERS.length) { loadingEl.hidden = true; applyToggles(); }
+      if (loaded === LAYERS.length) { loadingEl.hidden = true; addPalms(); applyToggles(); }
     }, () => { loadingEl.textContent = `โหลด ${layer} ไม่สำเร็จ ลองรีเฟรชหน้า`; });
   });
 }
@@ -313,22 +348,139 @@ for (const [floor, list] of Object.entries(ROOMS)) {
   }
 }
 
-// night mode: sun down, lamps on, warm light from the fittings (model metres x, y, z)
-const LAMPS = [[8.25, 4.35, 5.8, 40], [6.95, 9.22, 2.4, 10], [8.25, 9.22, 2.4, 10], [2.0, 10.6, 2.2, 8], [10.5, 6.1, 2.1, 8],
+// dusk mode: blue-hour sky, lamps on, light washes on stone and wood (model metres x, y, z)
+const LAMPS = [[8.25, 4.35, 5.8, 22], [6.95, 9.22, 2.4, 10], [8.25, 9.22, 2.4, 10], [2.0, 10.6, 2.2, 8], [10.5, 6.1, 2.1, 8],
   [8.6, 12.4, 3.2, 8], [13.0, 12.4, 3.2, 8], [12.6, 8.2, 3.2, 8], [2.6, 12.2, 6.9, 8], [2.6, 3.5, 6.9, 8], [8.2, 8.8, 6.9, 10],
-  [7.3, 12.4, 6.9, 6], [8.5, 0.8, 3.6, 10]];
-const lampLights = LAMPS.map(([x, y, z, cd]) => {
+  [7.3, 12.4, 6.9, 6], [1.9, 3.4, 3.5, 6], [3.6, 3.4, 3.5, 6]];
+const nightLights = LAMPS.map(([x, y, z, cd]) => {
   const l = new THREE.PointLight(0xffc98a, cd, 9, 2); l.position.set(x, z, -y); l.visible = false; scene.add(l); return l;
 });
+function spot(x, y, z, tx, ty, tz, cd, angle, dist) {
+  const l = new THREE.SpotLight(0xffc48a, cd, dist, angle, 0.7, 2);
+  l.position.set(x, z, -y); l.target.position.set(tx, tz, -ty); scene.add(l, l.target); l.visible = false; nightLights.push(l);
+}
+spot(8.475, 0.9, 8.6, 8.475, 0.3, 0, 60, 0.75, 13);                 // portico downlights over the entrance
+spot(6.075, -0.45, 0.45, 6.075, 0.0, 8, 25, 0.16, 9);               // uplights washing the stone columns
+spot(10.875, -0.45, 0.45, 10.875, 0.0, 8, 25, 0.16, 9);
+
+// light washes: additive scallops on wall faces (no per-pixel light cost, fine on phones)
+function washTexture(kind) {
+  const W = 64, H = 128, c = document.createElement("canvas"); c.width = W; c.height = H;
+  const g = c.getContext("2d"), img = g.createImageData(W, H);
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+    const u = (i + 0.5) / W * 2 - 1, v = (j + 0.5) / H, d = Math.hypot(u, v * 2 - 1);
+    const a = kind === "pool" ? Math.max(0, 1 - d) ** 2
+      : Math.pow(1 - v, 1.6) * Math.exp(-((u / (0.22 + 0.78 * v)) ** 2) * 3) * Math.min(1, v * 12);
+    const k = (j * W + i) * 4; img.data[k] = img.data[k + 1] = img.data[k + 2] = 255; img.data[k + 3] = Math.round(255 * a);
+  }
+  g.putImageData(img, 0, 0); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const WASH = { cone: washTexture("cone"), pool: washTexture("pool") };
+const washes = [];
+// [x, wall y (face toward the street), z of the source, length, width, up?, belongs to]
+function wash(x, y, z, len, wid, up, layer, strength = 1) {
+  const m = new THREE.MeshBasicMaterial({ map: WASH.cone, color: new THREE.Color(0xffb46a).multiplyScalar(strength), transparent: true,
+    blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(wid, len), m);
+  mesh.position.set(x, up ? z + len / 2 : z - len / 2, -(y - 0.006)); if (!up) mesh.rotation.z = Math.PI;
+  mesh.renderOrder = 2; mesh.visible = false; scene.add(mesh); washes.push({ mesh, layer });
+}
+function pool(x, y, z, r, layer, strength = 1) {
+  const m = new THREE.MeshBasicMaterial({ map: WASH.pool, color: new THREE.Color(0xffb46a).multiplyScalar(strength), transparent: true,
+    blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2 * r, 2 * r), m);
+  mesh.rotation.x = -Math.PI / 2; mesh.position.set(x, z + 0.004, -y); mesh.renderOrder = 2; mesh.visible = false; scene.add(mesh); washes.push({ mesh, layer });
+}
+for (const x of [0.3, 1.5, 2.7, 3.9, 5.1]) wash(x, 1.96, 7.55, 2.2, 1.0, false, "roof", 0.8);        // left 2F wood under the eave
+for (const x of [11.5, 12.6, 13.8, 15.0, 16.2, 17.4]) wash(x, 6.46, 3.95, 2.6, 1.0, false, "roof");   // right block front
+for (const x of [1.2, 2.75, 4.3]) wash(x, 6.46, 3.95, 2.4, 1.1, false, "structure", 0.8);              // carport wood wall
+for (const [x, y] of [[1.2, 1.6], [2.75, 1.6], [4.3, 1.6], [1.2, 3.4], [4.3, 3.4], [2.75, 5.2]]) pool(x, y, 0.15, 1.1, "structure", 0.5);
+for (const x of [7.2, 8.475, 9.75]) pool(x, 0.9, 0.4, 1.2, "roof", 0.55);                              // terrace
+for (const x of [6.9, 8.475, 10.05]) pool(x, -0.3, 0.4, 0.9, "roof", 0.4);
+for (const x of [6.075, 10.875]) { wash(x, -0.04, 0.45, 6.5, 0.62, true, "structure", 1.1);           // column uplights
+  wash(x, -0.04, 5.75, 1.3, 0.5, true, "structure", 0.9); wash(x, -0.04, 5.45, 1.3, 0.5, false, "structure", 0.9);
+  wash(x, -0.04, 2.65, 1.1, 0.5, true, "structure", 0.8); wash(x, -0.04, 2.35, 1.1, 0.5, false, "structure", 0.8); }
+for (const x of [0.15, 5.3]) { wash(x, 0.46, 0.15, 3.8, 0.56, true, "structure");                     // carport piers
+  wash(x, 0.46, 2.75, 1.1, 0.5, true, "structure", 0.8); wash(x, 0.46, 2.45, 1.1, 0.5, false, "structure", 0.8); }
+for (const x of [12.05, 14.72]) { wash(x, 6.46, 0.5, 3.4, 0.9, true, "structure");                    // right stone piers
+  wash(x, 6.46, 2.85, 1.0, 0.5, true, "structure", 0.8); wash(x, 6.46, 2.55, 1.0, 0.5, false, "structure", 0.8); }
+wash(0.62, 1.96, 6.45, 1.1, 0.5, true, "structure", 0.8); wash(0.62, 1.96, 6.15, 1.1, 0.5, false, "structure", 0.8);
+for (const y of [-2.2, -4.4, -6.4]) pool(7.2, y, 0.02, 0.8, "site", 0.6);                              // garden bollards
+for (const [x, y] of [[-2.0, -0.9], [12.4, -3.8], [21.8, -1.5]]) pool(x, y, 0.01, 1.4, "trees", 0.45);  // palm uplights
+
 function setNight(n) {
   scene.background = n ? SKY.night : SKY.day;
-  scene.fog.color.set(n ? 0x1c2433 : 0xe2eaee);
-  sun.intensity = n ? 0.08 : 2.6; hemi.intensity = n ? 0.12 : 0.6;
-  envLevel = n ? 0.03 : 0.4;
+  scene.environment = n ? ENV.night : ENV.day;
+  scene.fog.color.set(n ? 0x46566f : 0xe2eaee);
+  sun.intensity = n ? 0.35 : 2.6; sun.color.set(n ? 0x9fb4d9 : 0xfff1dc);
+  hemi.intensity = n ? 0.45 : 0.6; hemi.color.set(n ? 0x8ea4c8 : 0xeaf3ff);
+  envLevel = n ? 0.45 : 0.4;
   allMats.forEach(m => { m.envMapIntensity = envLevel * m.userData.envBoost; });
-  renderer.toneMappingExposure = n ? 1.25 : 0.92;
-  lampMats.forEach(m => { m.emissiveIntensity = n ? 3.5 : 0.25; });
-  lampLights.forEach(l => { l.visible = n; });
+  renderer.toneMappingExposure = n ? 1.05 : 0.92;
+  lampMats.forEach(m => { m.emissiveIntensity = n ? 4 : 0.25; });
+  glowMats.forEach(m => { m.emissiveIntensity = n ? 12 : 0.4; });
+  curtainMats.forEach(m => { m.emissiveIntensity = n ? 0.45 : 0; });
+  nightLights.forEach(l => { l.visible = n; });
+  palmLights.forEach(l => { l.visible = n; });
+  useComposer = n;
+}
+
+// palms: procedural trunk + drooping fronds (decor only, not in the CAD model)
+const palmLights = [];
+function leafTexture() {
+  const c = document.createElement("canvas"); c.width = 512; c.height = 128; const g = c.getContext("2d");
+  g.lineCap = "round";
+  for (let i = 0; i < 70; i++) {
+    const t = i / 70, x = 14 + t * 490, len = 6 + 54 * Math.pow(Math.sin(Math.PI * Math.min(1, t * 1.15)), 0.6);
+    for (const s of [-1, 1]) {
+      g.strokeStyle = `hsl(${95 + Math.random() * 18},${38 + Math.random() * 15}%,${22 + Math.random() * 12}%)`;
+      g.lineWidth = 4.5; g.beginPath(); g.moveTo(x, 64); g.quadraticCurveTo(x + 10, 64 + s * len * 0.5, x + 22, 64 + s * len); g.stroke();
+    }
+  }
+  g.strokeStyle = "#6b6a3a"; g.lineWidth = 5; g.beginPath(); g.moveTo(0, 64); g.lineTo(512, 64); g.stroke();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
+function addPalms() {
+  const leafMap = leafTexture();
+  const leafMat = new THREE.MeshStandardMaterial({ map: leafMap, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.75 });
+  const leafDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: leafMap, alphaTest: 0.45 });
+  const bark = T("bark").clone(); bark.repeat.set(2, 6); bark.needsUpdate = true;
+  const trunkMat = new THREE.MeshStandardMaterial({ map: bark, color: 0xb8a58c, roughness: 0.95 });
+  allMats.push(leafMat, trunkMat); leafMat.userData.envBoost = trunkMat.userData.envBoost = 1;
+  const PALMS = [[-2.0, -0.9, 7.6, 0.6, 0.3], [-4.4, -4.6, 6.2, -0.5, 2.0], [12.4, -3.8, 6.8, 0.7, 4.0],
+                 [21.8, -1.5, 7.9, -0.6, 1.0], [22.4, 7.6, 6.6, 0.5, 2.6], [-4.6, 6.2, 7.2, -0.4, 5.1]];
+  for (const [x, y, h, lean, seed] of PALMS) {
+    const palm = new THREE.Group(); palm.position.set(x, 0, -y); palm.rotation.y = seed;
+    const tg = new THREE.CylinderGeometry(0.15, 0.24, h, 12, 24, true); tg.translate(0, h / 2, 0);
+    const p = tg.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const yy = p.getY(i), k = 1 + 0.07 * Math.sin(yy * Math.PI * 2 / 0.35);
+      p.setX(i, p.getX(i) * k + lean * (yy / h) ** 2); p.setZ(i, p.getZ(i) * k);
+    }
+    tg.computeVertexNormals();
+    const trunk = new THREE.Mesh(tg, trunkMat); trunk.castShadow = trunk.receiveShadow = true; palm.add(trunk);
+    const top = new THREE.Vector3(lean, h, 0);
+    const crown = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 8), new THREE.MeshStandardMaterial({ color: 0x5b5a33, roughness: 0.9 }));
+    crown.position.copy(top); palm.add(crown);
+    const N = 16;
+    for (let i = 0; i < N; i++) {
+      const upper = i % 2 === 0, L = upper ? 2.6 : 3.0, droop = upper ? 0.32 : 0.55;
+      const g = new THREE.PlaneGeometry(L, L * 0.3, 14, 2); g.translate(L / 2, 0, 0); g.rotateX(-Math.PI / 2);
+      const q = g.attributes.position;
+      for (let k = 0; k < q.count; k++) { const t = q.getX(k) / L, z = q.getZ(k); q.setY(k, -droop * L * t * t + Math.abs(z) * 0.35); }
+      g.computeVertexNormals();
+      const leaf = new THREE.Mesh(g, leafMat); leaf.customDepthMaterial = leafDepth;
+      leaf.position.copy(top); leaf.rotation.order = "YZX";
+      leaf.rotation.y = i / N * Math.PI * 2 + Math.sin(i * 7.3 + seed) * 0.15;
+      leaf.rotation.z = upper ? 0.55 + 0.15 * Math.sin(i + seed) : 0.05 + 0.1 * Math.sin(i * 3 + seed);
+      leaf.castShadow = true; palm.add(leaf);
+    }
+    groups.trees.add(palm);
+  }
+  for (const [x, y] of [[-2.0, -0.9], [12.4, -3.8], [21.8, -1.5]]) {   // uplights into the crowns
+    const l = new THREE.SpotLight(0xffd2a0, 18, 10, 0.35, 0.8, 2); l.position.set(x + 0.5, 0.1, -(y - 0.5)); l.target.position.set(x, 7, -y);
+    l.visible = false; groups.trees.add(l, l.target); palmLights.push(l);
+  }
 }
 
 // toggles
@@ -336,25 +488,26 @@ const $ = id => document.getElementById(id);
 const state = {};
 function applyToggles() {
   const on = id => $(id).checked;
-  const upper = on("t-upper");
+  const upper = on("t-upper"); state.dusk = on("t-dusk");
   const vis = { roof: on("t-roof") && upper, partitions: on("t-partitions"), stair: on("t-stair"), frames: on("t-frames"),
     glass: on("t-glass"), doors: on("t-doors"), sanitary: on("t-sanitary"), furniture: on("t-furniture"), trees: on("t-trees"),
-    site: on("t-site"), car: on("t-car"), structure: true };
+    site: on("t-site"), car: on("t-car"), structure: true, lights: true };
   for (const [k, g] of Object.entries(groups)) g.visible = vis[k] ?? true;
-  setNight(on("t-night"));
+  setNight(on("t-dusk"));
+  for (const w of washes) w.mesh.visible = state.dusk && (vis[w.layer] ?? true) && (upper || w.mesh.position.y < 3.9);
   for (const k of BUILDING) groups[k]?.traverse(o => { if (o.isMesh) o.material.clippingPlanes = upper ? [] : [cut]; });
   $("t-roof").disabled = !upper;
   state.labels = on("t-labels"); state.upper = upper;
   labelsEl.hidden = !state.labels;
-  try { localStorage.setItem("house3d-toggles", JSON.stringify([...document.querySelectorAll(".tg input")].map(i => [i.id, i.checked]))); } catch (e) {}
+  try { localStorage.setItem("house3d-toggles-v6", JSON.stringify([...document.querySelectorAll(".tg input")].map(i => [i.id, i.checked]))); } catch (e) {}
 }
-try { (JSON.parse(localStorage.getItem("house3d-toggles")) || []).forEach(([id, v]) => { if ($(id)) $(id).checked = v; }); } catch (e) {}
+try { (JSON.parse(localStorage.getItem("house3d-toggles-v6")) || []).forEach(([id, v]) => { if ($(id)) $(id).checked = v; }); } catch (e) {}
 document.querySelectorAll(".tg input").forEach(i => i.addEventListener("change", applyToggles));
 
 // views (positions in model metres -> three)
 const P = (x, y, z) => new THREE.Vector3(x, z, -y);
 const VIEWS = {
-  front: [P(2.5, -19, 9.5), P(8.5, 5, 3.4)], aerial: [P(-12, -16, 22), P(8.75, 7.5, 1)],
+  front: [P(8.75, -25.5, 6.2), P(8.75, 4, 3.4)], aerial: [P(-12, -16, 22), P(8.75, 7.5, 1)],
   top: [P(8.75, 7.0, 42), P(8.75, 7.01, 0)], back: [P(22, 30, 9), P(8.75, 9, 3)],
 };
 let anim = null;
@@ -385,7 +538,7 @@ $("sheet-toggle").addEventListener("click", () => {
 
 function resize() {
   const w = stage.clientWidth, h = stage.clientHeight;
-  renderer.setSize(w, h, false); camera.aspect = w / Math.max(h, 1); camera.updateProjectionMatrix();
+  renderer.setSize(w, h, false); composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h); camera.aspect = w / Math.max(h, 1); camera.updateProjectionMatrix();
   if (firstFit && w > 0 && h > 0) { const [p, t] = fitted("front"); camera.position.copy(p); controls.target.copy(t); firstFit = false; }
 }
 new ResizeObserver(resize).observe(stage); resize();
@@ -398,7 +551,7 @@ function tick() {
     if (anim.t >= 1) anim = null;
   }
   controls.update();
-  renderer.render(scene, camera);
+  if (useComposer) composer.render(); else renderer.render(scene, camera);
   if (state.labels) {
     const w = stage.clientWidth, h = stage.clientHeight, floor = state.upper ? "uf" : "gf";
     for (const n of labelNodes) {
