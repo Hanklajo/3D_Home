@@ -61,6 +61,18 @@ details.group summary{font:500 11px var(--f-mono);letter-spacing:.08em;text-tran
   .sheet-toggle{pointer-events:none} .sheet-toggle span{display:none}
   .sheet[data-collapsed="true"] .groups{display:grid}
 }
+.title{min-width:0;flex:0 1 auto}
+.gal-btn{flex:none;pointer-events:auto;font:600 13px var(--f-body);background:var(--accent);color:var(--accent-ink);border:0;border-radius:6px;padding:8px 12px;cursor:pointer;white-space:nowrap}
+.gal-btn:focus-visible,.gal-close:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+dialog.gal{border:0;padding:0;margin:0;width:100vw;height:100dvh;max-width:none;max-height:none;background:#0d0f11;color:var(--ink)}
+dialog.gal::backdrop{background:#0d0f11}
+.gal-top{display:flex;justify-content:space-between;align-items:center;padding:10px max(16px,env(safe-area-inset-left,0px))}
+.gal-top h2{margin:0;font:600 15px var(--f-body)} .gal-top p{margin:2px 0 0;font:12px var(--f-mono);color:var(--muted)}
+.gal-close{font:600 14px var(--f-body);background:var(--chip);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:8px 14px;cursor:pointer}
+.gal-strip{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;height:calc(100dvh - 64px)}
+.gal-strip figure{flex:0 0 100%;margin:0;scroll-snap-align:center;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:8px;padding:0 8px}
+.gal-strip img{max-width:100%;max-height:calc(100dvh - 120px);object-fit:contain;border-radius:4px}
+.gal-strip figcaption{font-size:13px;color:var(--muted);text-align:center}
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
 </style>
 
@@ -73,6 +85,7 @@ details.group summary{font:500 11px var(--f-mono);letter-spacing:.08em;text-tran
         <h1>บ้านพักอาศัย 2 ชั้น</h1>
         <p>17.50 × 14.00 ม. · มาตราส่วนจริง 1:1</p>
       </div>
+      <button class="gal-btn" id="gal-open" type="button">ดูภาพเรนเดอร์</button>
     </div>
     <div class="views" role="group" aria-label="มุมมอง">
         <button id="v-front" type="button" aria-pressed="true">หน้าบ้าน</button>
@@ -132,9 +145,23 @@ details.group summary{font:500 11px var(--f-mono);letter-spacing:.08em;text-tran
   </section>
 </div>
 
+<dialog class="gal" id="gal" aria-label="ภาพเรนเดอร์">
+  <div class="gal-top"><div><h2>ภาพเรนเดอร์</h2><p>เรนเดอร์แบบ path tracing จากโมเดลเดียวกัน · ปัดซ้ายขวา</p></div>
+    <button class="gal-close" id="gal-close" type="button">ปิด</button></div>
+  <div class="gal-strip">
+    <figure><img src="r/01_front_dusk.jpg" alt="หน้าบ้านตอนพลบค่ำ" loading="lazy"><figcaption>หน้าบ้าน · พลบค่ำ เปิดไฟ</figcaption></figure>
+    <figure><img src="r/02_front_day.jpg" alt="หน้าบ้านตอนกลางวัน" loading="lazy"><figcaption>หน้าบ้าน · กลางวัน</figcaption></figure>
+    <figure><img src="r/03_corner_dusk.jpg" alt="มุมเฉียงด้านซ้าย" loading="lazy"><figcaption>มุมเฉียงฝั่งโรงจอดรถ · พลบค่ำ</figcaption></figure>
+    <figure><img src="r/04_aerial_dusk.jpg" alt="มุมสูง" loading="lazy"><figcaption>มุมสูง · พลบค่ำ</figcaption></figure>
+  </div>
+</dialog>
+
 <script type="importmap">
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-"three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+"three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+"three/examples/jsm/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+"three-mesh-bvh":"https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.7.8/src/index.js",
+"three-gpu-pathtracer":"https://cdn.jsdelivr.net/npm/three-gpu-pathtracer@0.0.23/src/index.js"}}
 </script>
 <script type="module">
 import * as THREE from "three";
@@ -145,8 +172,10 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
 
 const stage = document.getElementById("stage");
+let renderMode = false;          // photo mode: the path tracer owns the canvas
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -184,6 +213,9 @@ let envLevel = 0.4;
 const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 400);
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: small ? 2 : 4 }));
 composer.addPass(new RenderPass(scene, camera));
+const ao = small ? null : new GTAOPass(scene, camera, 1, 1);      // contact shadows in corners and under eaves (desktop only)
+window.__house.ao = ao;
+if (ao) { ao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.5, thickness: 1.2, scale: 1.0 }); ao.blendIntensity = 1; composer.addPass(ao); }
 const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.45, 0.92);
 composer.addPass(bloom); composer.addPass(new OutputPass());
 let useComposer = false;
@@ -227,18 +259,18 @@ function TL(name) {     // linear data maps (normal / roughness)
   return tex[name];
 }
 const SURF = {   // body -> [texture, repeat in metres, keep body colour as tint, has normal+roughness maps]
-  "Plinth": ["tile", 2.4, 1], "Slab 2F": ["oak", 1.5], "Terrace": ["stone", 2.4, 1, 1], "Planters": ["stone", 2.4, 1, 1],
+  "Plinth": ["tile", 2.4, 1], "Slab 2F": ["oak", 1.5], "Terrace": ["paving", 2.4, 0, 1], "Planters": ["stone", 2.4, 1, 1],
   "FF Wood": ["oak", 1.0], "Door leaves": ["oak", 1.0], "Facade slats": ["walnut", 1.2, 0, 1],
   "FF Fabric": ["fabric", 0.5, 1], "FF Rug": ["fabric", 0.4, 1], "Fence": ["plaster", 2, 1],
   "Walls GF": ["plaster", 2, 1], "Walls Centre": ["plaster", 2, 1], "Walls Left 2F": ["plaster", 2, 1], "Walls Laundry": ["plaster", 2, 1],
   "Partitions GF": ["plaster", 2, 1], "Partitions 2F": ["plaster", 2, 1], "Carport frame": ["plaster", 2, 1],
-  "Portico": ["marble", 1.5], "Portico arch": ["marble", 1.5], "Kitchen tops": ["marble", 1.2],
+  "Kitchen tops": ["marble", 1.2],
   "Roof Centre": ["roof", 3, 1], "Roof Left": ["roof", 3, 1], "Roof Right": ["roof", 3, 1], "Laundry roof": ["roof", 3, 1],
-  "Stair": ["oak", 1.0], "Site lawn": ["grass", 4], "Site lawn (1)": ["grass", 4], "Site paving": ["stone", 2.4, 1, 1],
-  "Stone cladding": ["stone", 2.4, 1, 1], "Steps": ["stone", 2.4, 1, 1], "Wood cladding": ["walnut", 1.2, 0, 1],
+  "Stair": ["oak", 1.0], "Site lawn": ["grass", 4], "Site lawn (1)": ["grass", 4], "Site paving": ["paving", 2.4, 0, 1],
+  "Stone cladding": ["stone", 2.4, 0, 1], "Steps": ["paving", 2.4, 0, 1], "Wood cladding": ["walnut", 1.2, 0, 1],
   "Carport ceiling": ["walnut", 1.2, 0, 1], "Roof soffit": ["walnut", 1.2, 0, 1], "Curtains": ["linen", 0.6],
   "Hedges": ["grass", 1.0, 1], "Pot plants": ["grass", 0.8, 1],
-  "Apron": ["stone", 2.4, 1, 1], "Carport": ["stone", 2.4, 1, 1], "Tree trunks": ["bark", 1], "Tree crowns": ["grass", 1.5, 1], "Shrubs": ["grass", 1.0, 1],
+  "Apron": ["paving", 2.4, 0, 1], "Carport": ["paving", 2.4, 0, 1], "Tree trunks": ["bark", 1], "Tree crowns": ["grass", 1.5, 1], "Shrubs": ["grass", 1.0, 1],
 };
 // which side of an exterior wall a face is on: probe a little along its normal (model metres)
 function insideHouse(x, y, z) {
@@ -329,7 +361,7 @@ function loadModels() {
     loader.parse(b64ToBuffer(M[layer]), "", g => {
       prepare(layer, g.scene); groups[layer] = g.scene; scene.add(g.scene);
       loaded++; loadingEl.textContent = `กำลังโหลดโมเดล… ${loaded}/${LAYERS.length}`;
-      if (loaded === LAYERS.length) { loadingEl.hidden = true; addPalms(); applyToggles(); }
+      if (loaded === LAYERS.length) { loadingEl.hidden = true; addPalms(); applyToggles(); autoRender(); }
     }, () => { loadingEl.textContent = `โหลด ${layer} ไม่สำเร็จ ลองรีเฟรชหน้า`; });
   });
 }
@@ -370,8 +402,8 @@ function spot(x, y, z, tx, ty, tz, cd, angle, dist) {
   l.position.set(x, z, -y); l.target.position.set(tx, tz, -ty); scene.add(l, l.target); l.visible = false; nightLights.push(l);
 }
 spot(8.475, 0.9, 8.6, 8.475, 0.3, 0, 60, 0.75, 13);                 // portico downlights over the entrance
-spot(6.075, -0.45, 0.45, 6.075, 0.0, 8, 25, 0.16, 9);               // uplights washing the stone columns
-spot(10.875, -0.45, 0.45, 10.875, 0.0, 8, 25, 0.16, 9);
+spot(6.075, -0.45, 0.45, 6.075, 0.0, 8, 12, 0.16, 9);               // uplights washing the stone columns
+spot(10.875, -0.45, 0.45, 10.875, 0.0, 8, 12, 0.16, 9);
 
 // light washes: additive scallops on wall faces (no per-pixel light cost, fine on phones)
 function washTexture(kind) {
@@ -407,7 +439,7 @@ for (const x of [1.2, 2.75, 4.3]) wash(x, 6.46, 3.95, 2.4, 1.1, false, "structur
 for (const [x, y] of [[1.2, 1.6], [2.75, 1.6], [4.3, 1.6], [1.2, 3.4], [4.3, 3.4], [2.75, 5.2]]) pool(x, y, 0.15, 1.1, "structure", 0.5);
 for (const x of [7.2, 8.475, 9.75]) pool(x, 0.9, 0.4, 1.2, "roof", 0.55);                              // terrace
 for (const x of [6.9, 8.475, 10.05]) pool(x, -0.3, 0.4, 0.9, "roof", 0.4);
-for (const x of [6.075, 10.875]) { wash(x, -0.04, 0.45, 6.5, 0.62, true, "structure", 1.1);           // column uplights
+for (const x of [6.075, 10.875]) { wash(x, -0.04, 0.45, 6.5, 0.62, true, "structure", 0.55);           // column uplights
   wash(x, -0.04, 5.75, 1.3, 0.5, true, "structure", 0.9); wash(x, -0.04, 5.45, 1.3, 0.5, false, "structure", 0.9);
   wash(x, -0.04, 2.65, 1.1, 0.5, true, "structure", 0.8); wash(x, -0.04, 2.35, 1.1, 0.5, false, "structure", 0.8); }
 for (const x of [0.15, 5.3]) { wash(x, 0.46, 0.15, 3.8, 0.56, true, "structure");                     // carport piers
@@ -416,7 +448,7 @@ for (const x of [12.05, 14.72]) { wash(x, 6.46, 0.5, 3.4, 0.9, true, "structure"
   wash(x, 6.46, 2.85, 1.0, 0.5, true, "structure", 0.8); wash(x, 6.46, 2.55, 1.0, 0.5, false, "structure", 0.8); }
 wash(0.62, 1.96, 6.45, 1.1, 0.5, true, "structure", 0.8); wash(0.62, 1.96, 6.15, 1.1, 0.5, false, "structure", 0.8);
 for (const y of [-2.2, -4.4, -6.4]) pool(7.2, y, 0.02, 0.8, "site", 0.6);                              // garden bollards
-for (const [x, y] of [[-2.0, -0.9], [12.4, -3.8], [21.8, -1.5]]) pool(x, y, 0.01, 1.4, "trees", 0.45);  // palm uplights
+for (const [x, y] of [[-2.0, -0.9], [19.6, -3.2], [21.8, -1.5]]) pool(x, y, 0.01, 1.4, "trees", 0.45);  // palm uplights
 
 function setNight(n) {
   scene.background = n ? SKY.night : SKY.day;
@@ -432,7 +464,7 @@ function setNight(n) {
   curtainMats.forEach(m => { m.emissiveIntensity = n ? 0.45 : 0; });
   nightLights.forEach(l => { l.visible = n; });
   palmLights.forEach(l => { l.visible = n; });
-  useComposer = n;
+  useComposer = n; bloom.enabled = n;
 }
 
 // palms: procedural trunk + drooping fronds (decor only, not in the CAD model)
@@ -444,7 +476,7 @@ function leafTexture() {
     const t = i / 70, x = 14 + t * 490, len = 6 + 54 * Math.pow(Math.sin(Math.PI * Math.min(1, t * 1.15)), 0.6);
     for (const s of [-1, 1]) {
       g.strokeStyle = `hsl(${95 + Math.random() * 18},${38 + Math.random() * 15}%,${22 + Math.random() * 12}%)`;
-      g.lineWidth = 4.5; g.beginPath(); g.moveTo(x, 64); g.quadraticCurveTo(x + 10, 64 + s * len * 0.5, x + 22, 64 + s * len); g.stroke();
+      g.lineWidth = 8; g.beginPath(); g.moveTo(x, 64); g.quadraticCurveTo(x + 10, 64 + s * len * 0.5, x + 22, 64 + s * len); g.stroke();
     }
   }
   g.strokeStyle = "#6b6a3a"; g.lineWidth = 5; g.beginPath(); g.moveTo(0, 64); g.lineTo(512, 64); g.stroke();
@@ -452,15 +484,15 @@ function leafTexture() {
 }
 function addPalms() {
   const leafMap = leafTexture();
-  const leafMat = new THREE.MeshStandardMaterial({ map: leafMap, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.75 });
+  const leafMat = new THREE.MeshStandardMaterial({ map: leafMap, color: 0x9bb27e, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.75 });
   const leafDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: leafMap, alphaTest: 0.45 });
   const bark = T("bark").clone(); bark.repeat.set(2, 6); bark.needsUpdate = true;
   const trunkMat = new THREE.MeshStandardMaterial({ map: bark, color: 0xb8a58c, roughness: 0.95 });
   allMats.push(leafMat, trunkMat); leafMat.userData.envBoost = trunkMat.userData.envBoost = 1;
-  const PALMS = [[-2.0, -0.9, 7.6, 0.6, 0.3], [-4.4, -4.6, 6.2, -0.5, 2.0], [12.4, -3.8, 6.8, 0.7, 4.0],
+  const PALMS = [[-2.0, -0.9, 7.6, 0.6, 0.3], [-4.4, -4.6, 6.2, -0.5, 2.0], [19.6, -3.2, 6.8, 0.7, 4.0],
                  [21.8, -1.5, 7.9, -0.6, 1.0], [22.4, 7.6, 6.6, 0.5, 2.6], [-4.6, 6.2, 7.2, -0.4, 5.1]];
   for (const [x, y, h, lean, seed] of PALMS) {
-    const palm = new THREE.Group(); palm.position.set(x, 0, -y); palm.rotation.y = seed;
+    const palm = new THREE.Group(); palm.position.set(x, 0, -y); palm.rotation.y = seed; palm.userData.palm = true;
     const tg = new THREE.CylinderGeometry(0.15, 0.24, h, 12, 24, true); tg.translate(0, h / 2, 0);
     const p = tg.attributes.position;
     for (let i = 0; i < p.count; i++) {
@@ -487,7 +519,7 @@ function addPalms() {
     }
     groups.trees.add(palm);
   }
-  for (const [x, y] of [[-2.0, -0.9], [12.4, -3.8], [21.8, -1.5]]) {   // uplights into the crowns
+  for (const [x, y] of [[-2.0, -0.9], [19.6, -3.2], [21.8, -1.5]]) {   // uplights into the crowns
     const l = new THREE.SpotLight(0xffd2a0, 18, 10, 0.35, 0.8, 2); l.position.set(x + 0.5, 0.1, -(y - 0.5)); l.target.position.set(x, 7, -y);
     l.visible = false; groups.trees.add(l, l.target); palmLights.push(l);
   }
@@ -507,6 +539,7 @@ function applyToggles() {
   for (const w of washes) w.mesh.visible = state.dusk && (vis[w.layer] ?? true) && (upper || w.mesh.position.y < 3.9);
   for (const k of BUILDING) groups[k]?.traverse(o => { if (o.isMesh) o.material.clippingPlanes = upper ? [] : [cut]; });
   $("t-roof").disabled = !upper;
+  if (ao) ao.enabled = upper;
   state.labels = on("t-labels"); state.upper = upper;
   labelsEl.hidden = !state.labels;
   try { localStorage.setItem("house3d-toggles-v6", JSON.stringify([...document.querySelectorAll(".tg input")].map(i => [i.id, i.checked]))); } catch (e) {}
@@ -539,6 +572,10 @@ function go(name) {
 if (matchMedia("(min-width: 900px)").matches) $("facts").open = true;
 let firstFit = true;
 
+// render gallery
+$("gal-open").addEventListener("click", () => $("gal").showModal());
+$("gal-close").addEventListener("click", () => $("gal").close());
+
 // sheet collapse (phones)
 $("sheet-toggle").addEventListener("click", () => {
   const s = $("sheet"), c = s.dataset.collapsed !== "true";
@@ -547,6 +584,7 @@ $("sheet-toggle").addEventListener("click", () => {
 });
 
 function resize() {
+  if (renderMode) return;
   const w = stage.clientWidth, h = stage.clientHeight;
   renderer.setSize(w, h, false); composer.setPixelRatio(small ? 1 : renderer.getPixelRatio()); composer.setSize(w, h); camera.aspect = w / Math.max(h, 1); camera.updateProjectionMatrix();
   if (firstFit && w > 0 && h > 0) { const [p, t] = fitted("front"); camera.position.copy(p); controls.target.copy(t); firstFit = false; }
@@ -555,13 +593,14 @@ new ResizeObserver(resize).observe(stage); resize();
 
 const v = new THREE.Vector3();
 function tick() {
+  if (renderMode) { requestAnimationFrame(tick); return; }
   if (anim) {
     anim.t = Math.min(1, anim.t + 0.04); const e = 1 - Math.pow(1 - anim.t, 3);
     camera.position.lerpVectors(anim.p0, anim.p1, e); controls.target.lerpVectors(anim.t0, anim.t1, e);
     if (anim.t >= 1) anim = null;
   }
   controls.update();
-  if (useComposer) composer.render(); else renderer.render(scene, camera);
+  if (useComposer || ao) composer.render(); else renderer.render(scene, camera);
   if (state.labels) {
     const w = stage.clientWidth, h = stage.clientHeight, floor = state.upper ? "uf" : "gf";
     for (const n of labelNodes) {
@@ -575,4 +614,98 @@ function tick() {
   requestAnimationFrame(tick);
 }
 tick();
+
+// ---- photo mode (local tool): progressive GPU path tracing of a fixed camera, saved through a local receiver ----
+const FIXTURES = {"down": [[1.2, 1.6, 3.94], [1.2, 3.4, 3.94], [1.2, 5.2, 3.94], [2.75, 1.6, 3.94], [2.75, 3.4, 3.94], [2.75, 5.2, 3.94], [4.3, 1.6, 3.94], [4.3, 3.4, 3.94], [4.3, 5.2, 3.94], [0.3, 1.7, 7.54], [1.5, 1.7, 7.54], [2.7, 1.7, 7.54], [3.9, 1.7, 7.54], [5.1, 1.7, 7.54], [4.3, -0.25, 8.74], [5.2, -0.25, 8.74], [6.9, -0.25, 8.74], [8.475, -0.25, 8.74], [10.05, -0.25, 8.74], [11.3, -0.25, 8.74], [7.2, 1.2, 8.74], [8.475, 1.2, 8.74], [9.75, 1.2, 8.74], [11.5, 6.25, 3.94], [12.6, 6.25, 3.94], [13.8, 6.25, 3.94], [15.0, 6.25, 3.94], [16.2, 6.25, 3.94], [17.4, 6.25, 3.94]], "up": [[6.075, -0.3, 0.45], [10.875, -0.3, 0.45], [0.15, 0.25, 0.07], [5.3, 0.25, 0.07], [12.05, 6.15, 0.07], [14.72, 6.15, 0.07]], "sconce": [[6.075, -0.08, 5.6], [6.075, -0.08, 2.5], [10.875, -0.08, 5.6], [10.875, -0.08, 2.5], [0.15, 0.42000000000000004, 2.6], [5.3, 0.42000000000000004, 2.6], [12.05, 6.42, 2.7], [14.72, 6.42, 2.7], [0.62, 1.92, 6.3], [7.2, -2.2, 0.58], [7.2, -4.4, 0.58], [7.2, -6.4, 0.58]], "led": [[6.4, 0.22, 0.45, 7.05], [10.55, 0.22, 0.45, 7.05]]};
+// a 1920x1080 frame as four 960x540 quarters (larger single passes lose the WebGL context on this GPU)
+window.__house.quarters = o => [0, 1, 2, 3].map(i => ({ ...o, w: 960, h: 540, name: `${o.name}_q${i}.png`,
+  crop: { fw: 1920, fh: 1080, x: (i % 2) * 960, y: Math.floor(i / 2) * 540 } }));
+// ?autorender=<shot>&q=<quarter>: render one quarter and report through the page title (driven by a local script)
+const DECOR = ["Tree crowns", "Tree trunks", "Car body", "Car glass", "Car wheels", "Car2 body", "Car2 glass", "SUV wheel"];
+const EXT_HIDE = ["Fence", "Gate", "Hedges", ...DECOR];
+const SHOTS = {
+  "01_front_dusk": { dusk: true, exposure: 1.45, samples: 1200, fov: 52, cam: [8.75, -12.5, 2.2], target: [8.75, 4, 4.3], hide: EXT_HIDE },
+  "02_front_day": { dusk: false, samples: 800, fov: 52, cam: [8.75, -12.5, 2.2], target: [8.75, 4, 4.3], hide: EXT_HIDE },
+  "03_corner_dusk": { dusk: true, exposure: 1.45, samples: 1200, clearPalms: 9, fov: 50, cam: [-5.5, -9, 2.6], target: [7.5, 4, 3.6], hide: EXT_HIDE },
+  "04_aerial_dusk": { dusk: true, exposure: 1.45, samples: 1200, fov: 45, cam: [-10, -14, 16], target: [8.75, 6, 1], hide: DECOR },
+  "05_living_dusk": { dusk: true, exposure: 1.3, samples: 1500, fov: 65, cam: [10.2, 9.0, 1.9], target: [7.2, 3.0, 2.6] },
+};
+function autoRender() {
+  const q = new URLSearchParams(location.search), shot = q.get("autorender");
+  if (!shot || !SHOTS[shot] || location.hostname !== "localhost") return;
+  const o = window.__house.quarters({ name: shot, ...SHOTS[shot] })[+(q.get("q") || 0)];
+  if (q.get("samples")) o.samples = +q.get("samples");
+  renderer.domElement.addEventListener("webglcontextlost", () => { document.title = "RENDER LOST"; });
+  setTimeout(() => window.__house.renderShot(o).then(() => { document.title = "RENDER " + (window.__house.status.saved ? "DONE" : "FAIL"); },
+    e => { document.title = "RENDER FAIL " + e; }), 50);
+}
+window.__house.renderQueue = async function (list) {
+  window.__house.queue = { done: [], total: list.length };
+  for (const o of list) { await window.__house.renderShot(o); window.__house.queue.done.push(o.name + " " + (window.__house.status.saved || window.__house.status.error)); }
+  window.__house.queue.finished = true;
+};
+window.__house.renderShot = async function (o) {
+  if (location.hostname !== "localhost") throw new Error("photo mode runs on the local tool only");
+  const st = window.__house.status = { samples: 0, phase: "loading" };
+  const { WebGLPathTracer, GradientEquirectTexture } = await import("three-gpu-pathtracer");
+  renderMode = true;
+  const W = o.w || 1920, H = o.h || 1080;
+  renderer.setPixelRatio(1); renderer.setSize(W, H, false);
+  $("t-dusk").checked = !!o.dusk; applyToggles();
+  washes.forEach(w => { w.mesh.visible = false; });
+  const hide = new Set(o.hide || []), hidden = [];
+  if (o.clearPalms) scene.traverse(x => { if (x.userData.palm && Math.hypot(x.position.x - o.cam[0], -x.position.z - o.cam[1]) < o.clearPalms && x.visible) { x.visible = false; hidden.push(x); } });
+  scene.traverse(x => { if (x.isMesh && hide.has((x.name || "").replace(/_/g, " ")) && x.visible) { x.visible = false; hidden.push(x); } });
+  camera.fov = o.fov || 45; camera.aspect = W / H; camera.position.set(o.cam[0], o.cam[2], -o.cam[1]);
+  camera.lookAt(o.target[0], o.target[2], -o.target[1]);
+  if (o.crop) { camera.aspect = o.crop.fw / o.crop.fh; camera.setViewOffset(o.crop.fw, o.crop.fh, o.crop.x, o.crop.y, W, H); }
+  camera.updateProjectionMatrix();
+  const grad = new GradientEquirectTexture();
+  grad.topColor.set(o.dusk ? 0x173a78 : 0x3f84d0); grad.bottomColor.set(o.dusk ? 0xa9b6c8 : 0xdde8f2); grad.exponent = 0.8;
+  grad.topColor.multiplyScalar(o.sky ?? 1); grad.bottomColor.multiplyScalar(o.sky ?? 1); grad.update();
+  const oldBg = scene.background, oldEnv = scene.environment; scene.background = grad; scene.environment = grad;
+  const glassMats = [];
+  scene.traverse(x => { if (x.isMesh && x.material.isMeshPhysicalMaterial && x.material.transparent) glassMats.push([x.material, x.material.opacity]); });
+  glassMats.forEach(([m]) => { m.userData.c0 = m.color.getHex(); m.color.set(0xf2f6f6); m.transmission = 1; m.opacity = 1; m.transparent = false; m.roughness = 0.02; m.thickness = 0; });
+  const extra = [];
+  if (o.dusk) {
+    const add = (l, x, y, z, tx, ty, tz) => { l.position.set(x, z, -y); if (l.target) { l.target.position.set(tx, tz, -ty); scene.add(l.target); } scene.add(l); extra.push(l); };
+    const roofOn = $("t-roof").checked;
+    FIXTURES.down.forEach(([x, y, z]) => { if (z > 4.5 && !roofOn) return;
+      add(new THREE.SpotLight(0xffc68c, o.down ?? 9, 0, 0.62, 0.55, 2), x, y, z - 0.02, x, y, 0); });
+    FIXTURES.sconce.forEach(([x, y, z]) => {
+      const out = z < 1 ? 0 : (y < 1 ? -0.05 : -0.05);
+      if (z < 1) { add(new THREE.PointLight(0xffc68c, 1.2, 0, 2), x, y, z + 0.05); return; }
+      add(new THREE.SpotLight(0xffc68c, 3, 0, 0.45, 0.6, 2), x, y + out, z + 0.18, x, y + out, z + 3);
+      add(new THREE.SpotLight(0xffc68c, 3, 0, 0.45, 0.6, 2), x, y + out, z - 0.18, x, y + out, z - 3); });
+    FIXTURES.up.forEach(([x, y, z]) => add(new THREE.SpotLight(0xffd2a0, o.up ?? 7, 0, 0.22, 0.5, 2), x, y - 0.1, z + 0.03, x, y + 0.25, z + 6));
+  }
+  renderer.toneMappingExposure = o.exposure ?? (o.dusk ? 1.15 : 0.92);
+  // fields the path tracer reads that arrived in later three releases
+  const SP = THREE.Scene.prototype;
+  if (!("backgroundRotation" in SP)) Object.assign(SP, { backgroundRotation: new THREE.Euler(), environmentRotation: new THREE.Euler(),
+    environmentIntensity: 1, backgroundIntensity: 1, backgroundBlurriness: 0 });
+  const pt = new WebGLPathTracer(renderer);
+  Object.assign(pt, { renderDelay: 0, fadeDuration: 0, minSamples: 0, bounces: o.bounces ?? 5, filterGlossyFactor: 0.5, transmissiveBounces: 6 });
+  pt.tiles.set(o.tiles ?? 2, o.tiles ?? 2);
+  window.__house.pt = pt;
+  st.phase = "building"; await new Promise(r => setTimeout(r, 30)); pt.setScene(scene, camera);
+  st.phase = "tracing"; const t0 = performance.now();
+  await new Promise(done => {
+    const step = () => {
+      pt.renderSample(); st.samples = Math.floor(pt.samples); st.compiling = pt.isCompiling; if (st.samples !== st.last && st.samples % 250 === 0) { st.last = st.samples; console.log('PT', st.samples, st.seconds); } st.seconds = Math.round((performance.now() - t0) / 1000);
+      if (pt.samples >= (o.samples || 256)) {
+        const url = renderer.domElement.toDataURL("image/png");
+        console.log("SAVE", url.length, pt.samples);
+        fetch(`http://127.0.0.1:8766/save?name=${encodeURIComponent(o.name)}`, { method: "POST", body: url }).then(r => r.text()).then(t => { st.saved = t; console.log("SAVED", t); done(); }, e => { st.error = String(e); console.log("SAVEFAIL", String(e)); done(); });
+      } else setTimeout(step, 0);
+    };
+    step();
+  });
+  try { pt.dispose(); } catch (e) {} extra.forEach(l => { scene.remove(l); if (l.target) scene.remove(l.target); });
+  glassMats.forEach(([m, op]) => { m.color.setHex(m.userData.c0); m.transmission = 0; m.opacity = op; m.transparent = true; });
+  hidden.forEach(x => { x.visible = true; }); scene.background = oldBg; scene.environment = oldEnv;
+  if (o.crop) camera.clearViewOffset();
+  st.phase = "done"; renderMode = false; resize(); applyToggles();
+};
 </script>
