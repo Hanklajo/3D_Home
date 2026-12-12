@@ -7,17 +7,11 @@
 <style>
 /* Layout: full-screen model; a drafting-sheet control card docks bottom on phones, right on wide screens */
 :root{
-  --bg:#e9edf0; --panel:#fbfbf9; --ink:#1f2a30; --muted:#5d6b72; --line:#d3d9dc;
-  --accent:#b5532b; --accent-ink:#ffffff; --chip:#eef1f2; --label-bg:rgba(251,251,249,.92);
+  --bg:#1b1e21; --panel:#232629; --ink:#ecebe7; --muted:#a19f99; --line:#3a3e42;
+  --accent:#c9935a; --accent-ink:#1a1510; --chip:#2c3034; --label-bg:rgba(35,38,41,.9);
   --f-body:"IBM Plex Sans Thai",system-ui,"Leelawadee UI","Noto Sans Thai",sans-serif;
-  --f-mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
+  --f-mono:"IBM Plex Mono",ui-monospace,Consolas,monospace; color-scheme:dark;
 }
-@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
-  --bg:#12181b; --panel:#1b2327; --ink:#e7ecee; --muted:#9aa8ae; --line:#2e3a40;
-  --accent:#e0794b; --accent-ink:#1b1310; --chip:#243035; --label-bg:rgba(27,35,39,.9); color-scheme:dark}}
-:root[data-theme="dark"]{
-  --bg:#12181b; --panel:#1b2327; --ink:#e7ecee; --muted:#9aa8ae; --line:#2e3a40;
-  --accent:#e0794b; --accent-ink:#1b1310; --chip:#243035; --label-bg:rgba(27,35,39,.9); color-scheme:dark}
 [hidden]{display:none!important}
 html,body{height:100%}
 body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:15px;overflow:hidden}
@@ -164,7 +158,7 @@ renderer.localClippingEnabled = true;
 stage.prepend(renderer.domElement);
 const small = matchMedia("(max-width: 700px)").matches;
 
-const scene = new THREE.Scene();
+const scene = new THREE.Scene(); window.__house = { scene };
 // sky: vertical gradient for day and night
 function skyTexture(top, horizon, mid) {
   const c = document.createElement("canvas"); c.width = 2; c.height = 256;
@@ -173,7 +167,7 @@ function skyTexture(top, horizon, mid) {
   g.fillStyle = grd; g.fillRect(0, 0, 2, 256);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
-const SKY = { day: skyTexture("#7fb2de", "#e8eef1"), night: skyTexture("#1c2b4a", "#b9aa9c", "#56709a") };
+const SKY = { day: skyTexture("#7fb2de", "#e8eef1"), night: skyTexture("#34507c", "#c3c6c9", "#7590b4") };
 scene.background = SKY.day;
 scene.fog = new THREE.Fog(0xe2eaee, 80, 160);
 // image-based lighting so glass, metal and paint pick up reflections
@@ -190,11 +184,11 @@ let envLevel = 0.4;
 const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 400);
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: small ? 2 : 4 }));
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.85, 0.5, 0.9);
+const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.45, 0.92);
 composer.addPass(bloom); composer.addPass(new OutputPass());
 let useComposer = false;
 const controls = new OrbitControls(camera, renderer.domElement);
-controls.enableDamping = true;
+controls.enableDamping = true; window.__house.camera = camera; window.__house.controls = controls;
 controls.maxPolarAngle = Math.PI * 0.495;
 controls.minDistance = 3; controls.maxDistance = 90;
 
@@ -233,19 +227,34 @@ function TL(name) {     // linear data maps (normal / roughness)
   return tex[name];
 }
 const SURF = {   // body -> [texture, repeat in metres, keep body colour as tint, has normal+roughness maps]
-  "Plinth": ["tile", 2.4, 1], "Slab 2F": ["oak", 1.5], "Terrace": ["granite", 1.2], "Planters": ["granite", 1.0, 1],
-  "FF Wood": ["oak", 1.0], "Door leaves": ["oak", 1.0], "Facade slats": ["oak", 1.0],
+  "Plinth": ["tile", 2.4, 1], "Slab 2F": ["oak", 1.5], "Terrace": ["stone", 2.4, 1, 1], "Planters": ["stone", 2.4, 1, 1],
+  "FF Wood": ["oak", 1.0], "Door leaves": ["oak", 1.0], "Facade slats": ["walnut", 1.2, 0, 1],
   "FF Fabric": ["fabric", 0.5, 1], "FF Rug": ["fabric", 0.4, 1], "Fence": ["plaster", 2, 1],
   "Walls GF": ["plaster", 2, 1], "Walls Centre": ["plaster", 2, 1], "Walls Left 2F": ["plaster", 2, 1], "Walls Laundry": ["plaster", 2, 1],
   "Partitions GF": ["plaster", 2, 1], "Partitions 2F": ["plaster", 2, 1], "Carport frame": ["plaster", 2, 1],
   "Portico": ["marble", 1.5], "Portico arch": ["marble", 1.5], "Kitchen tops": ["marble", 1.2],
   "Roof Centre": ["roof", 3, 1], "Roof Left": ["roof", 3, 1], "Roof Right": ["roof", 3, 1], "Laundry roof": ["roof", 3, 1],
-  "Stair": ["oak", 1.0], "Site lawn": ["grass", 4], "Site lawn (1)": ["grass", 4], "Site paving": ["cobble", 1.2],
+  "Stair": ["oak", 1.0], "Site lawn": ["grass", 4], "Site lawn (1)": ["grass", 4], "Site paving": ["stone", 2.4, 1, 1],
   "Stone cladding": ["stone", 2.4, 1, 1], "Steps": ["stone", 2.4, 1, 1], "Wood cladding": ["walnut", 1.2, 0, 1],
   "Carport ceiling": ["walnut", 1.2, 0, 1], "Roof soffit": ["walnut", 1.2, 0, 1], "Curtains": ["linen", 0.6],
   "Hedges": ["grass", 1.0, 1], "Pot plants": ["grass", 0.8, 1],
-  "Apron": ["concrete", 3], "Carport": ["concrete", 3], "Tree trunks": ["bark", 1], "Tree crowns": ["grass", 1.5, 1], "Shrubs": ["grass", 1.0, 1],
+  "Apron": ["stone", 2.4, 1, 1], "Carport": ["stone", 2.4, 1, 1], "Tree trunks": ["bark", 1], "Tree crowns": ["grass", 1.5, 1], "Shrubs": ["grass", 1.0, 1],
 };
+// which side of an exterior wall a face is on: probe a little along its normal (model metres)
+function insideHouse(x, y, z) {
+  return (x > 0 && x < 17.5 && y > 6.5 && y < 14 && z < 4.0) || (x > 5.5 && x < 11 && y > 2 && y < 14 && z < 8.8) ||
+         (x > 0 && x < 5.5 && y > 2 && y < 14 && z > 4.2 && z < 7.6) || (x > 0 && x < 5.15 && y > 14 && y < 16 && z < 3.4);
+}
+const EXT_WALLS = ["Walls GF", "Walls Centre", "Walls Left 2F", "Walls Laundry"];
+function wallColours(geom, outside, inside) {
+  const p = geom.attributes.position, n = geom.attributes.normal, col = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i) + n.getX(i) * 0.15, h = p.getY(i) + n.getY(i) * 0.15, y = -(p.getZ(i) + n.getZ(i) * 0.15);
+    const c = insideHouse(x, y, h) ? inside : outside;
+    col[3 * i] = c.r; col[3 * i + 1] = c.g; col[3 * i + 2] = c.b;
+  }
+  geom.setAttribute("color", new THREE.BufferAttribute(col, 3));
+}
 function boxUV(geom, rep) {
   const p = geom.attributes.position, n = geom.attributes.normal, uv = new Float32Array(p.count * 2);
   for (let i = 0; i < p.count; i++) {
@@ -272,8 +281,7 @@ const loadingEl = document.getElementById("loading");
 function prepare(layer, root) {
   root.traverse(o => {
     if (!o.isMesh) return;
-    const name = o.name || (o.parent && o.parent.name) || "";
-    const body = SURF[name] ? name : (SURF[o.parent?.name] ? o.parent.name : name);
+    const body = (o.name || "").replace(/_/g, " ");      // GLTFLoader turns spaces in node names into "_"
     const src = o.material;
     let m = new THREE.MeshStandardMaterial({ color: src.color, roughness: 0.75, metalness: 0 });
     const s = SURF[body];
@@ -295,7 +303,9 @@ function prepare(layer, root) {
     if (body === "Sanitary" || body === "Kitchen tops" || body === "FF White") m.roughness = 0.25;
     if (body === "Car body" || body === "Car2 body") m = new THREE.MeshPhysicalMaterial({ color: src.color, metalness: 0.6, roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.08 });
     if (body === "Car wheels" || body === "SUV wheel") m.roughness = 0.9;
-    if (body === "Plinth") m.color.set(0xb9b1a5);          // warm grey 60x60 porcelain on the ground floor
+    if (body === "Car body") m.color.set(0x8f959b);          // silver sedan, toned for the reflections
+    if (body === "Plinth") m.color.set(0xb9b1a5);
+    if (EXT_WALLS.includes(body)) { wallColours(o.geometry, src.color.clone(), new THREE.Color(0xeeebe6)); m.vertexColors = true; m.color.set(0xffffff); }          // warm grey 60x60 porcelain on the ground floor
     if (body === "Partitions GF" || body === "Partitions 2F") m.color.set(0xe9e6e1);
     if (body === "FF Light" || body === "Chandelier tier") { m.emissive = new THREE.Color(0xffd9a0); m.emissiveIntensity = 0.25; lampMats.push(m); }
     m.userData.envBoost = (layer === "glass" || carGlass || body === "Mirrors" || body === "Car body" || body === "Car2 body") ? 3 : 1;
@@ -411,14 +421,14 @@ for (const [x, y] of [[-2.0, -0.9], [12.4, -3.8], [21.8, -1.5]]) pool(x, y, 0.01
 function setNight(n) {
   scene.background = n ? SKY.night : SKY.day;
   scene.environment = n ? ENV.night : ENV.day;
-  scene.fog.color.set(n ? 0x46566f : 0xe2eaee);
+  scene.fog.color.set(n ? 0x6c7f99 : 0xe2eaee);
   sun.intensity = n ? 0.35 : 2.6; sun.color.set(n ? 0x9fb4d9 : 0xfff1dc);
-  hemi.intensity = n ? 0.45 : 0.6; hemi.color.set(n ? 0x8ea4c8 : 0xeaf3ff);
+  hemi.intensity = n ? 0.6 : 0.6; hemi.color.set(n ? 0x8ea4c8 : 0xeaf3ff);
   envLevel = n ? 0.45 : 0.4;
   allMats.forEach(m => { m.envMapIntensity = envLevel * m.userData.envBoost; });
-  renderer.toneMappingExposure = n ? 1.05 : 0.92;
+  renderer.toneMappingExposure = n ? 1.15 : 0.92;
   lampMats.forEach(m => { m.emissiveIntensity = n ? 4 : 0.25; });
-  glowMats.forEach(m => { m.emissiveIntensity = n ? 12 : 0.4; });
+  glowMats.forEach(m => { m.emissiveIntensity = n ? 5 : 0.4; });
   curtainMats.forEach(m => { m.emissiveIntensity = n ? 0.45 : 0; });
   nightLights.forEach(l => { l.visible = n; });
   palmLights.forEach(l => { l.visible = n; });
